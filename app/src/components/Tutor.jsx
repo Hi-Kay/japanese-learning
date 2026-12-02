@@ -11,7 +11,7 @@ import { Message, ToolChips, firstJapaneseLine } from "./TutorText.jsx";
 const CHAT_STORE = "tutorChat2";        // v2: the stored conversation is provider-neutral now
 const EMPTY_CHAT = { display: [], api: [], usage: {} };
 
-const DRILL_PROMPT = "Start a speaking drill: give me English sentences from my lessons to say in Japanese.";
+const DRILL_PROMPT = "Start a speaking drill: give me English sentences from what I've learned to say in Japanese.";
 const STARTERS = [
   "What should I practise today?",
   "Quiz me on the sentences I get wrong",
@@ -286,7 +286,7 @@ export default function Tutor({ cards, progress, addCards }) {
           <button onClick={startDrill} className="w-full rounded-3xl bg-white border-2 border-rose-200 p-5 flex flex-col items-center gap-2 text-center shadow-sm active:scale-[0.99] transition">
             <span className="text-[11px] font-semibold tracking-widest text-rose-400">SPEAKING DRILL</span>
             <span className="text-xl font-semibold text-stone-800 -mt-1">Say it in Japanese</span>
-            <span className="text-sm text-stone-500">You get an English sentence from your lessons. Tap 🎤 and say it in Japanese — the tutor checks it and says the right version.</span>
+            <span className="text-sm text-stone-500">You get an English sentence from what you've learned. Tap 🎤 and say it in Japanese — the tutor checks it and says the right version.</span>
             {speakStats.spoken > 0 && (
               <span className="text-xs text-stone-500">
                 {speakStats.spoken} {speakStats.spoken === 1 ? "sentence" : "sentences"} spoken · <span className={speakStats.toReview ? "text-rose-500 font-medium" : ""}>{speakStats.toReview} to review</span> · {speakStats.mastered} mastered

@@ -12,13 +12,13 @@ import { shuffle, speak } from "../lib/srs.js";
 import { LEARNED, countsForProgress, progressStatus, statusLine, whenText } from "../lib/progressStatus.js";
 import StatusIcon from "./StatusIcon.jsx";
 import TodayPlan from "./TodayPlan.jsx";
-import { kanaPracticedToday, markToday, nextKanaStep, readToday } from "../lib/today.js";
+import { kanaDue, markToday, nextKanaStep, readToday } from "../lib/today.js";
 import { holdUpdateWhile } from "../lib/update.js";
 
 const keyOf = (s) => `s:${s.id}`;
 // Spoken from the kana: the voice misreads some counting words (一人, 十) on their own.
 const readingOf = (jp) => parseFurigana(jp).map((x) => x.rt ?? x.text).join("");
-const REVIEW_SIZE = 12;
+const REVIEW_SIZE = 8;
 // Everything that comes back in reviews: the lessons' sentences and the mini-dialogues.
 const REVIEWABLE = [...ALL_SENTENCES, ...DIALOGUES];
 
@@ -187,63 +187,82 @@ export default function Sentences({ section = "today", progress, recordResult, s
   // ----- TODAY PLAN -----
   const anyStarted = ALL_SENTENCES.some(started);
 
-  // Three steps, about 10 minutes: what's due, one new lesson, one small kana step.
+  // The plan, in two parts: Review (sentences, then kana) and New (one concept, then
+  // one kana step). Each step says roughly how many minutes it takes (`min`).
+  const openReview = () => due.filter((x) => !practicedToday(x));
+  // No new concept while the last one hasn't settled (not learned yet) or while more
+  // than one review's worth of sentences is waiting: those come first.
+  const prevConcept = planNext && planNext.index > 0 ? LESSONS[planNext.index - 1] : null;
+  const holdNew = !!planNext && statusOf(planNext).state === "new" && !pausedFor(planNext.index)
+    && ((prevConcept && prevConcept.sentences.some(started) && !lessonLearned(prevConcept)) || openReview().length > REVIEW_SIZE);
+  const kanaReviewStep = (extra) => ({ id: "kanaReview", group: "review", short: "Kana review", min: 3,
+    title: extra ? `Kana review: ${Math.min(kanaDue(progress).count, 12)} due` : "Kana", detail: `${Math.min(kanaDue(progress).count, 12)} due · about 3 min`,
+    onClick: () => onGoKana?.({ review: true }) });
+
   function todaySteps() {
-    // The lesson step: today's lesson until it's learned, otherwise the next one —
-    // including a lesson started on an earlier day and not finished yet.
+    // The concept step: today's concept until it's learned, otherwise the next one —
+    // including a concept started on an earlier day and not finished yet.
     const lessonToday = today.lesson != null ? LESSONS[today.lesson] : null;
     let lessonStep;
     let planLesson = null;
-    // Done once a lesson session was finished today; sentences missed in it come back
+    // Done once a concept session was finished today; sentences missed in it come back
     // in the next review rather than keeping this step open.
     if (lessonToday) {
-      lessonStep = { id: "lesson", title: `Lesson ${lessonToday.index + 1} ${lessonLearned(lessonToday) ? "learned" : "practiced"}`, detail: "One lesson a day is plenty", done: true };
+      lessonStep = { id: "lesson", title: `Concept ${lessonToday.index + 1} ${lessonLearned(lessonToday) ? "learned" : "practiced"}`, detail: "One new concept a day is plenty", done: true };
     } else if (today.skipLesson) {
       // The learner chose to only review today: nothing new until tomorrow.
-      lessonStep = { id: "lesson", title: "No new lesson today", detail: "Skipped — it waits for tomorrow", done: true, skipped: true };
+      lessonStep = { id: "lesson", title: "No new concept today", detail: "Skipped — it waits for tomorrow", done: true, skipped: true };
     } else if (!planNext) {
-      lessonStep = { id: "lesson", title: "All lessons done", detail: "Reviews keep them fresh", done: true };
+      lessonStep = { id: "lesson", title: "All concepts done", detail: "Reviews keep them fresh", done: true };
+    } else if (holdNew) {
+      lessonStep = { id: "lesson", title: "No new concept today", detail: openReview().length > REVIEW_SIZE ? "Reviews first — the new one waits" : `Concept ${prevConcept.index + 1} needs another review first`, done: true, skipped: true };
     } else {
       const l = planNext;
       const st = statusOf(l);
       planLesson = l.index;
       const place = pausedFor(l.index);
-      lessonStep = { id: "lesson", short: l.title, skippable: anyStarted, ...(place
-        ? { title: `Continue: ${l.title}`, detail: `Lesson ${l.index + 1} · ${placeText(place)}`, onClick: resume, resumes: true }
+      lessonStep = { id: "lesson", short: l.title, skippable: anyStarted, min: 6, ...(place
+        ? { title: `Continue: ${l.title}`, detail: `Concept ${l.index + 1} · ${placeText(place)}`, onClick: resume, resumes: true }
         : st.state === "new"
-        ? { title: `New: ${l.title}`, detail: `Lesson ${l.index + 1} · about 6 min`, onClick: () => { setLessonIdx(l.index); setView("intro"); } }
-        : { title: `Finish: ${l.title}`, detail: `Lesson ${l.index + 1} · ${st.learned} of ${st.total} learned`, onClick: () => startLesson(l) }) };
+        ? { title: `New: ${l.title}`, detail: `Concept ${l.index + 1} · about 6 min`, onClick: () => { setLessonIdx(l.index); setView("intro"); } }
+        : { title: `Finish: ${l.title}`, detail: `Concept ${l.index + 1} · ${st.learned} of ${st.total} learned`, onClick: () => startLesson(l) }) };
     }
+    lessonStep.group = "new";
 
     const steps = [];
-    // The review step shows what is actually open right now. Sentences of the lesson
-    // in the lesson step, and sentences already practiced today (in a lesson or a
+    // The review step shows what is actually open right now. Sentences of the concept
+    // in the concept step, and sentences already practiced today (in a session or a
     // review), are left out, so nothing is done twice in one day. One review a day
     // is the plan: mistakes come back a minute later and anything over REVIEW_SIZE
     // stays due, but those wait for tomorrow's review instead of reopening this step.
     if (anyStarted) {
-      const open = due.filter((x) => x.lesson !== planLesson && !practicedToday(x));
+      const open = openReview().filter((x) => x.lesson !== planLesson);
       const n = Math.min(open.length, REVIEW_SIZE);
+      const min = Math.max(2, Math.round(n / 2.5));
       const place = pausedFor(null);
       steps.push(place
-        ? { id: "review", short: "Review", title: "Review", detail: placeText(place), onClick: resume, resumes: true }
+        ? { id: "review", group: "review", short: "Review", title: "Sentences", detail: placeText(place), onClick: resume, resumes: true, min }
         : n && !today.reviewed
-        ? { id: "review", short: "Review", title: "Review", detail: `${n} ${n === 1 ? "sentence" : "sentences"} · about ${Math.max(1, Math.round(n / 3))} min`, onClick: () => startReview(open) }
-        : { id: "review", title: "Review", detail: today.reviewed ? "Done for today" : "Nothing due right now", done: true });
+        ? { id: "review", group: "review", short: "Review", title: "Sentences", detail: `${n} ${n === 1 ? "sentence" : "sentences"} · about ${min} min`, onClick: () => startReview(open), min }
+        : { id: "review", group: "review", title: "Sentences", detail: today.reviewed ? "Done for today" : "Nothing due right now", done: true });
     }
+    // Kana that are due again, so what isn't sitting yet keeps coming back — also once
+    // every row has been met.
+    if (today.kanaReviewed) steps.push({ id: "kanaReview", group: "review", title: "Kana", detail: "Done for today", done: true });
+    else if (kanaDue(progress).count) steps.push(kanaReviewStep(false));
     steps.push(lessonStep);
     const kana = nextKanaStep(progress);
     if (kana) {
-      steps.push(kanaPracticedToday(progress)
-        ? { id: "kana", title: "Kana", detail: "Practiced today", done: true }
-        : { id: "kana", short: kana.title, title: `Kana: ${kana.title}`, detail: `${kana.sample} · about 3 min`, onClick: () => onGoKana?.(kana) });
+      steps.push(today.kanaNew
+        ? { id: "kana", group: "new", title: "Kana", detail: "New kana practiced today", done: true }
+        : { id: "kana", group: "new", short: kana.title, title: `Kana: ${kana.title}`, detail: `${kana.sample} · about 3 min`, min: 3, onClick: () => onGoKana?.(kana) });
     }
     return steps;
   }
 
   // After the plan is done: one more step for a day with more time, chosen by the app.
-  // Open reviews first (that's what makes things stick), then one more lesson, then one
-  // more kana step. At most one extra lesson and one extra kana step a day — more new
+  // Open reviews first (that's what makes things stick), then one more concept, then one
+  // more kana step. At most one extra concept and one extra kana step a day — more new
   // material than that mostly comes back as a pile of reviews. Null: nothing useful left.
   function extraStep() {
     if (paused) {
@@ -254,10 +273,11 @@ export default function Sentences({ section = "today", progress, recordResult, s
       const n = Math.min(due.length, REVIEW_SIZE);
       return { title: `Review: ${n} open ${n === 1 ? "sentence" : "sentences"}`, detail: `${n} ${n === 1 ? "sentence" : "sentences"} · about ${Math.max(1, Math.round(n / 3))} min`, onClick: () => startReview(due) };
     }
-    if (planNext && today.lesson != null && today.extraLesson == null) {
+    if (kanaDue(progress).count) return kanaReviewStep(true);
+    if (planNext && !holdNew && today.lesson != null && today.extraLesson == null) {
       const l = planNext;
       const isNew = statusOf(l).state === "new";
-      return { title: `${isNew ? "New lesson" : "Finish"}: ${l.title}`, detail: `Lesson ${l.index + 1} · about 6 min`, onClick: () => (isNew ? (setLessonIdx(l.index), setView("intro")) : startLesson(l)) };
+      return { title: `${isNew ? "New concept" : "Finish"}: ${l.title}`, detail: `Concept ${l.index + 1} · about 6 min`, onClick: () => (isNew ? (setLessonIdx(l.index), setView("intro")) : startLesson(l)) };
     }
     const kana = nextKanaStep(progress);
     if (kana && !today.extraKana) {
@@ -301,8 +321,8 @@ export default function Sentences({ section = "today", progress, recordResult, s
     const nextLesson = lesson && lessonLearned(lesson) ? LESSONS[lesson.index + 1] : null;
     const st = lesson ? statusOf(lesson) : progressStatus(ALL_SENTENCES.filter(started), keyOf, progress);
     const title = !lesson ? "Review done"
-      : st.state === "mastered" ? `Lesson ${lesson.index + 1} mastered`
-      : st.state === "learned" ? `Lesson ${lesson.index + 1} learned` : `Lesson ${lesson.index + 1} practiced`;
+      : st.state === "mastered" ? `Concept ${lesson.index + 1} mastered`
+      : st.state === "learned" ? `Concept ${lesson.index + 1} learned` : `Concept ${lesson.index + 1} practiced`;
     const next = lesson ? null : nextReviewText();
     // Going through the Today plan: offer its next part (one new lesson a day, so not the next lesson).
     const nextPart = dayRun ? todaySteps().find((x) => !x.done && x.id !== justDid) : null;
@@ -315,7 +335,7 @@ export default function Sentences({ section = "today", progress, recordResult, s
         <div className="max-w-xs text-sm text-stone-600 bg-white border border-stone-200 rounded-2xl px-4 py-3">
           {!lesson ? next
             : st.state === "mastered" ? "You know these sentences. They'll come back in Review every few days so you keep them."
-            : st.state === "learned" ? `Review it ${st.next === "now" ? "now" : st.next} — a quick review over the next days is what makes it stick. That's it for this lesson today.`
+            : st.state === "learned" ? `Review it ${st.next === "now" ? "now" : st.next} — a quick review over the next days is what makes it stick. That's it for this concept today.`
             : `${st.total - st.learned === 1 ? "One sentence needs" : `${st.total - st.learned} sentences need`} one more round — practice again ${st.next === "now" ? "now" : st.next}.`}
         </div>
         {dayDone && <div className="text-sm font-medium text-emerald-700">That's everything for today — well done!</div>}
@@ -345,7 +365,7 @@ export default function Sentences({ section = "today", progress, recordResult, s
           <TextSizeButton compact />
         </div>
         <div className="flex flex-col items-center gap-3 text-center">
-          <span className="text-xs text-stone-400">Lesson {l.index + 1}</span>
+          <span className="text-xs text-stone-400">Concept {l.index + 1}</span>
           <h2 className="text-2xl font-semibold text-stone-800 -mt-2">{l.title}</h2>
           <SentenceView tokens={formulaTokens(l.formula)} gloss={false} size="lg" />
           <p className={`text-sm text-stone-600 max-w-sm ${l.note.includes("{") ? "leading-loose" : ""}`}><Note text={l.note} /></p>
@@ -399,7 +419,7 @@ export default function Sentences({ section = "today", progress, recordResult, s
                 <button onClick={() => startLesson(l)} className="py-1.5 text-sm text-stone-500">Start over</button>
               </div>
             ) : (
-              <button onClick={() => startLesson(l)} className="w-full py-4 rounded-2xl bg-rose-500 text-white font-medium shadow">{l.sentences.some(started) ? "Practice" : "Start practice"}</button>
+              <button onClick={() => startLesson(l)} className="w-full py-4 rounded-2xl bg-rose-500 text-white font-medium shadow">{l.sentences.some(started) ? "Practice again" : "Start learning"}</button>
             )}
           </div>
         </div>

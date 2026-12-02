@@ -151,7 +151,7 @@ export function ExtraGroupList({ script, progress, onOpen }) {
 }
 
 // One group: explanation → practice → summary.
-export function KanaGroup({ script, groupId, progress, recordResult, showRomaji, onExit }) {
+export function KanaGroup({ script, groupId, progress, recordResult, showRomaji, onExit, onFinished }) {
   const group = KANA_EXTRA[script].find((g) => g.id === groupId);
   const [view, setView] = useState("intro");
   const [items, setItems] = useState([]);
@@ -193,7 +193,7 @@ export function KanaGroup({ script, groupId, progress, recordResult, showRomaji,
     return (
       <Quiz key={items[0]?.key} group={group} items={items} showRomaji={showRomaji} onGrade={grade}
         onExit={() => setView("intro")}
-        onFinish={(tries) => { setSummary({ right: tries.filter(Boolean).length, total: tries.length }); setView("summary"); }} />
+        onFinish={(tries) => { onFinished?.(); setSummary({ right: tries.filter(Boolean).length, total: tries.length }); setView("summary"); }} />
     );
   }
 

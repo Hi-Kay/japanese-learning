@@ -9,6 +9,13 @@ body {
   margin: 0;
 }
 
+/* No rubber-band scrolling of the whole page on iPhone: a screen whose content fits
+   stays put instead of sliding away under the finger. */
+html,
+body {
+  overscroll-behavior: none;
+}
+
 /* Furigana (readings above kanji): big and dark enough to read on a phone. */
 .furigana {
   font-size: max(0.6em, 12px);

@@ -71,7 +71,7 @@ function exerciseContext(item, result) {
     `[Context, not shown to the learner: they are doing a sentence exercise in the app and tapped "Ask the tutor".`,
     `Answer their question about this exercise. Keep it short (a few lines), simple and beginner-friendly, and explain with`,
     `the grammar of their lessons. Don't quiz them unless they ask.]`,
-    `Lesson ${lesson.index + 1}: ${lesson.title}. Lesson note: ${plainNote(lesson.note)}`,
+    `Concept ${lesson.index + 1}: ${lesson.title}. Concept note: ${plainNote(lesson.note)}`,
     `Exercise: ${KIND_NAMES[item.type]}.`,
     s.dialogue && `Dialogue (${s.dialogue.scene}). Question asked: ${s.dialogue.ask.tokens.map(tokenText).join("")}。 (${s.dialogue.ask.en}) The learner gives the answer below.`,
     `English: ${s.en}`,

@@ -7,12 +7,19 @@ import SessionProgress from "./SessionProgress.jsx";
 import TextSizeButton from "./TextSizeButton.jsx";
 import { AskButton, kanaTopic, kanjiTopic } from "./AskTutor.jsx";
 import { ExtraGroupList, KanaGroup } from "./KanaExtra.jsx";
+import { makeExercise } from "../lib/kanaQuiz.js";
+import { recCard } from "../lib/kanaReview.js";
+import { kanaDue, markToday } from "../lib/today.js";
+import { countsForProgress } from "../lib/progressStatus.js";
 import { HIRAGANA, KATAKANA, KANA_ROWS } from "../data/kana.js";
 import { KANJI } from "../data/kanji.js";
 import { RTK_200, STAGE_SIZE } from "../data/rtk.js";
 import { MASTER_BOX, SESSION_SIZE, shuffle, speak, stopSpeaking } from "../lib/srs.js";
 import { storage } from "../lib/storage.js";
 import { readingToKana } from "../lib/romaji.js";
+
+// The kana review in the Today plan: short, about three minutes.
+const KANA_REVIEW_SIZE = 12;
 
 const SETS = {
   hiragana: { label: "Hiragana", source: HIRAGANA, kanjiLike: false },
@@ -82,8 +89,10 @@ function ModeChip({ kind }) {
     read: "bg-sky-100 text-sky-600",
     write: "bg-violet-100 text-violet-600",
     new: "bg-amber-100 text-amber-700",
+    hear: "bg-emerald-100 text-emerald-700",
+    word: "bg-sky-100 text-sky-600",
   };
-  const labels = { read: "READ", write: "WRITE", new: "NEW" };
+  const labels = { read: "READ", write: "WRITE", new: "NEW", hear: "LISTEN", word: "READ A WORD" };
   return <span className={`text-[10px] font-semibold tracking-widest px-2.5 py-1 rounded-full ${styles[kind]}`}>{labels[kind]}</span>;
 }
 
@@ -97,6 +106,7 @@ export default function Study({ onAddCard, progress, recordResult, setIds, onImm
   const [rIdx, setRIdx] = useState(0);
   const [flipped, setFlipped] = useState(false);
   const [results, setResults] = useState([]);
+  const [picked, setPicked] = useState(null); // the chosen answer on a multiple-choice card
   const [kanaMode, setKanaMode] = useState(() => storage.get("kanaMode") || "mix");
   const [extraGroup, setExtraGroup] = useState(focus?.group ?? null); // open dakuten / yōon / … group
   const baselineKnown = useRef(new Set());
@@ -109,6 +119,14 @@ export default function Study({ onAddCard, progress, recordResult, setIds, onImm
   // Moving to another card (or leaving) silences the last one, so a sound that was
   // still loading doesn't play over the next card.
   useEffect(() => () => stopSpeaking(), [view, rIdx, learnIdx, set]);
+  // A listening card plays its sound right away.
+  useEffect(() => { const c = view === "review" && deck[rIdx]; if (c?.mc === "hear") speak(c.say); }, [view, rIdx, deck]);
+  // A kana step from the Today plan counts as done once its session is finished.
+  useEffect(() => {
+    if (view !== "summary" || !focus) return;
+    if (focus.review) markToday({ kanaReviewed: true });
+    else if (focus.row != null) markToday({ kanaNew: true });
+  }, [view]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Hide the app header during sessions so everything fits without scrolling.
   useEffect(() => {
@@ -133,6 +151,7 @@ export default function Study({ onAddCard, progress, recordResult, setIds, onImm
   // together with the characters from earlier rows that are due for review — the plan
   // moves on to a new row after a few days, and what is still shaky comes back here.
   useEffect(() => {
+    if (focus?.review) { startKanaReview(); return; }
     if (focus?.row == null) return;
     const r = KANA_ROWS[focus.row];
     const row = source.slice(r.start, r.start + r.len);
@@ -167,37 +186,80 @@ export default function Study({ onAddCard, progress, recordResult, setIds, onImm
   const changeSet = (s) => { setSet(s); setView("home"); };
   const startLearn = (i) => { setLearnIdx(i); setLearnFlipped(false); setView("learn"); };
 
+  // Every basic kana studied before (either script): wrong answers come from these.
+  const studiedKana = () => new Set([...HIRAGANA, ...KATAKANA].filter(([c]) => ["rec", "rcl"].some((d) => progress[`${c}|${d}`])).map(([c]) => c));
+
+  // Teach before testing: the first time a never-studied character appears in a
+  // session, it becomes an intro card that shows the answer. Kana reading cards are
+  // multiple choice (read it, hear it, or read it in a word); writing stays a drawing.
+  const toCards = (list) => {
+    const introduced = new Set();
+    const studied = studiedKana();
+    return list.map(({ item, dir, isNew }) => {
+      if (isNew && !introduced.has(item[0])) { introduced.add(item[0]); return { item, dir, intro: true }; }
+      if (isKanji || dir === "rcl") return { item, dir };
+      studied.add(item[0]);
+      return { ...recCard(item, progress[`${item[0]}|rec`]?.box ?? 0, studied), dir, gkey: `${item[0]}|rec` };
+    });
+  };
+
+  const openDeck = (cards) => {
+    baselineKnown.current = new Set(source.filter((it) => statusOf(it[0]) === "known").map((it) => it[0]));
+    setDeck(cards);
+    setRIdx(0); setFlipped(false); setPicked(null); setResults([]); setView("review");
+  };
+
   const startReview = (subset) => {
     const pool0 = subset || source;
-    baselineKnown.current = new Set(source.filter((it) => statusOf(it[0]) === "known").map((it) => it[0]));
     const t = Date.now();
     const items = [];
     pool0.forEach((it) => reviewDirs.forEach((d) => { const st = progress[`${it[0]}|${d}`]; items.push({ item: it, dir: d, box: st?.box ?? 0, due: st?.due ?? 0, isNew: !st }); }));
     let pool = items.filter((x) => x.isNew || x.due <= t);
     if (!pool.length) pool = items.slice();
     const ordered = shuffle(pool).sort((a, b) => a.box - b.box).slice(0, SESSION_SIZE);
-    // Teach before testing: the first time a character appears in a session and it
-    // has never been studied, it becomes an intro card that shows the answer.
-    const introduced = new Set();
-    const finalDeck = ordered.map(({ item, dir, isNew }) => {
-      if (isNew && !introduced.has(item[0])) { introduced.add(item[0]); return { item, dir, intro: true }; }
-      return { item, dir };
-    });
-    setDeck(finalDeck);
-    setRIdx(0); setFlipped(false); setResults([]); setView("review");
+    // A few characters that aren't due mixed in, so a round isn't always the same
+    // handful of shaky ones.
+    const extra = isKanji ? [] : shuffle(items.filter((x) => !x.isNew && x.dir === "rec" && !ordered.some((o) => o.item === x.item))).slice(0, 3);
+    openDeck(toCards([...ordered, ...shuffle(extra)]));
+  };
+
+  // The kana review of the Today plan: what is due across hiragana, katakana and the
+  // marks groups, the least known first.
+  const startKanaReview = () => {
+    const { basic, extra } = kanaDue(progress);
+    const boxOfKey = (k) => progress[k]?.box ?? 0;
+    const all = shuffle([
+      ...basic.map((b) => ({ ...b, box: boxOfKey(`${b.item[0]}|${b.dir}`) })),
+      ...extra.map((x) => ({ ...x, box: boxOfKey(`x:${x.it.kana}|rec`) })),
+    ]).sort((a, b) => a.box - b.box).slice(0, KANA_REVIEW_SIZE);
+    const groupCard = ({ group, it }) => {
+      const ex = makeExercise(group, it, it.noHear || Math.random() < 0.5 ? "read" : "hear");
+      return { mc: ex.type, item: [it.kana, it.ro], key: ex.key, show: it.kana, say: it.kana, options: ex.options, gkey: `x:${it.kana}|rec` };
+    };
+    const basicCards = toCards(all.filter((x) => x.item));
+    openDeck(shuffle([...basicCards, ...all.filter((x) => x.group).map(groupCard)]));
   };
 
   const advance = () => {
     setFlipped(false);
+    setPicked(null);
     if (rIdx + 1 >= deck.length) { setView("summary"); return; }
     setRIdx(rIdx + 1);
   };
 
-  const grade = (got) => {
+  // Correct answers count freely while a character is being learned; beyond that
+  // only when it is due (the extra, not-due characters don't inflate the levels).
+  const record = (got) => {
     const cur = deck[rIdx];
-    recordResult(`${cur.item[0]}|${cur.dir}`, got);
+    const key = cur.gkey ?? `${cur.item[0]}|${cur.dir}`;
+    if (countsForProgress(progress[key], got)) recordResult(key, got);
     setResults((r) => [...r, got]);
-    advance();
+  };
+  const grade = (got) => { record(got); advance(); };
+  const answer = (opt) => {
+    setPicked(opt);
+    speak(deck[rIdx].say);
+    record(!!opt.correct);
   };
 
   // Intro cards: mark every unseen direction of this character as "seen once".
@@ -211,13 +273,11 @@ export default function Study({ onAddCard, progress, recordResult, setIds, onImm
   const redoMissed = () => {
     const missed = deck.filter((_, i) => results[i] === false);
     if (!missed.length) return;
-    baselineKnown.current = new Set(source.filter((it) => statusOf(it[0]) === "known").map((it) => it[0]));
-    setDeck(shuffle(missed).map(({ item, dir }) => ({ item, dir })));
-    setRIdx(0); setFlipped(false); setResults([]); setView("review");
+    openDeck(shuffle(missed).map((c) => (c.mc ? { ...c, key: `${c.key}-again`, options: shuffle(c.options) } : { item: c.item, dir: c.dir })));
   };
 
   if (writeChar) return (<div className="flex flex-col items-center"><WritePanel char={writeChar} onClose={() => setWriteChar(null)} /></div>);
-  if (extraGroup) return <KanaGroup script={set} groupId={extraGroup} progress={progress} recordResult={recordResult} showRomaji={showRomaji} onExit={() => setExtraGroup(null)} />;
+  if (extraGroup) return <KanaGroup script={set} groupId={extraGroup} progress={progress} recordResult={recordResult} showRomaji={showRomaji} onExit={() => setExtraGroup(null)} onFinished={() => { if (focus?.group) markToday({ kanaNew: true }); }} />;
 
   // ----- HOME / MAP -----
   if (view === "home") {
@@ -251,9 +311,16 @@ export default function Study({ onAddCard, progress, recordResult, setIds, onImm
             ))}
           </div>
         )}
-        <button onClick={() => startReview()} className="w-full max-w-sm py-4 rounded-2xl bg-rose-500 text-white font-medium flex items-center justify-center gap-2 shadow active:scale-[0.99] transition">
-          <Icon name="cards" size={20} /> {dueCount ? "Review" : "Practice"}{dueCount > 0 && <span className="text-rose-100 text-sm font-normal">· {dueCount} due</span>}
-        </button>
+        {dueCount > 0 ? (
+          <button onClick={() => startReview()} className="w-full max-w-sm py-4 rounded-2xl bg-rose-500 text-white font-medium flex items-center justify-center gap-2 shadow active:scale-[0.99] transition">
+            <Icon name="cards" size={20} /> Review <span className="text-rose-100 text-sm font-normal">· {dueCount} due</span>
+          </button>
+        ) : (
+          <div className="flex flex-col items-center gap-1">
+            <span className="text-sm text-stone-500">Nothing to review right now</span>
+            <button onClick={() => startReview()} className="text-xs text-rose-500 underline underline-offset-2 py-1">Practice anyway</button>
+          </div>
+        )}
         <div className="text-[11px] text-stone-400 -mt-2">Tap any character below to study it</div>
         <div className="w-full flex flex-col gap-3">
           {sections.map((sec) => (
@@ -364,6 +431,47 @@ export default function Study({ onAddCard, progress, recordResult, setIds, onImm
               <AskButton topic={topicOf(cur.item)} />
             </div>
             <button onClick={finishIntro} className="w-full max-w-sm py-3 rounded-2xl bg-amber-400 text-white font-medium">Got it — continue</button>
+          </>
+        ) : cur.mc ? (
+          <>
+            <div className="flex flex-col items-center gap-1.5">
+              <ModeChip kind={cur.mc} />
+              <span className="text-sm text-stone-500">{cur.mc === "hear" ? "Which one did you hear?" : "How do you read this?"}</span>
+            </div>
+            {cur.mc === "hear" ? (
+              <div className="flex items-center gap-3 py-2">
+                <button onClick={() => speak(cur.say)} className="w-20 h-20 rounded-full bg-rose-50 text-rose-500 flex items-center justify-center active:scale-95 transition" title="Play"><Icon name="volume" size={34} /></button>
+              </div>
+            ) : (
+              <div className="flex flex-col items-center">
+                <div className={`${cur.mc === "word" ? "text-5xl" : "text-7xl"} font-medium text-stone-800 py-2`}>{cur.show}</div>
+                {picked && cur.en && <div className="text-sm text-stone-500">{cur.en}</div>}
+              </div>
+            )}
+            <div className="w-full max-w-sm grid grid-cols-2 gap-2">
+              {cur.options.map((o) => {
+                const plain = "bg-white border-stone-200";
+                const state = !picked ? plain : o.correct ? "bg-emerald-50 border-emerald-400" : o === picked ? "bg-red-50 border-red-300" : `${plain} opacity-40`;
+                return (
+                  <button key={o.label} disabled={!!picked} onClick={() => answer(o)} className={`py-3 rounded-2xl border-2 border-b-4 flex flex-col items-center transition ${state}`}>
+                    <span className={`${cur.mc === "hear" ? "text-3xl" : "text-2xl"} text-stone-800`}>{o.label}</span>
+                    {cur.mc === "hear" && picked && showRomaji && o.sub &&<span className="text-xs text-stone-400">{o.sub}</span>}
+                  </button>
+                );
+              })}
+            </div>
+            {picked && (
+              <>
+                <div className="flex items-center gap-3">
+                  <span className={`font-semibold flex items-center gap-1.5 ${picked.correct ? "text-emerald-700" : "text-rose-600"}`}>
+                    <Icon name={picked.correct ? "check" : "x"} size={18} /> {picked.correct ? "Correct!" : `It's ${cur.item[0]} · ${cur.item[1]}`}
+                  </span>
+                  <button onClick={() => speak(cur.say)} className="p-2 rounded-full bg-white border border-stone-200 text-stone-500" title="Hear it"><Icon name="volume" /></button>
+                  {!cur.gkey.startsWith("x:") && <AskButton topic={topicOf(cur.item)} />}
+                </div>
+                <button onClick={advance} className={`w-full max-w-sm py-3.5 rounded-2xl text-white font-medium ${picked.correct ? "bg-emerald-500" : "bg-rose-500"}`}>Continue</button>
+              </>
+            )}
           </>
         ) : isWrite ? (
           <>

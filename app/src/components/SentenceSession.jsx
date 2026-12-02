@@ -358,7 +358,7 @@ function BackMenu({ canPeek, hasLesson, onPeek, onLeave, onClose }) {
       <div className="fixed inset-0 z-30" onClick={onClose} />
       <div className="absolute left-0 top-8 z-40 w-64 rounded-2xl bg-white border border-stone-200 shadow-lg overflow-hidden divide-y divide-stone-100">
         {canPeek && <button onClick={onPeek} className={row}>Previous exercise</button>}
-        {hasLesson && <button onClick={() => onLeave("intro")} className={row}>Lesson explanation</button>}
+        {hasLesson && <button onClick={() => onLeave("intro")} className={row}>Concept explanation</button>}
         <button onClick={() => onLeave("home")} className={row}>Home</button>
         <div className="px-4 py-2 text-[11px] text-stone-400">Your place is kept — you can continue later.</div>
       </div>

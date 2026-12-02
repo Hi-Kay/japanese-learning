@@ -55,7 +55,7 @@ export default function VoicePicker({ onClose }) {
       {testLog && (
         <pre className="text-[11px] leading-relaxed text-stone-600 bg-stone-50 border border-stone-100 rounded-xl p-2 whitespace-pre-wrap">{testLog.join("\n")}</pre>
       )}
-      <div className="text-[11px] text-stone-400">Lessons, kana and words use recorded audio. Tap a voice to hear it. On iPhone, Safari only offers Apple's built-in voices, not the downloadable “Enhanced” ones.</div>
+      <div className="text-[11px] text-stone-400">Concepts, kana and words use recorded audio. Tap a voice to hear it. On iPhone, Safari only offers Apple's built-in voices, not the downloadable “Enhanced” ones.</div>
     </div>
   );
 }

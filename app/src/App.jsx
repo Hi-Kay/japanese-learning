@@ -22,10 +22,10 @@ const TABS = [
 
 // Everything outside the Today plan lives in the Library, for browsing and free practice.
 const SECTIONS = [
-  { id: "lessons", label: "Lessons", detail: `All ${LESSONS.length} sentence patterns`, icon: "chat" },
   { id: "kana", label: "Kana", detail: "Hiragana and katakana", icon: "notes" },
-  { id: "words", label: "Words", detail: "Extra vocabulary by topic · optional", icon: "globe" },
   { id: "kanji", label: "Kanji", detail: "Optional for now", icon: "brush" },
+  { id: "words", label: "Words", detail: "Extra vocabulary by topic · optional", icon: "globe" },
+  { id: "lessons", label: "Concepts", detail: `All ${LESSONS.length} sentence patterns`, icon: "chat" },
 ];
 
 export default function App() {
@@ -111,7 +111,7 @@ export default function App() {
 
   return (
     <TutorAppContext.Provider value={tutorApp}>
-    <div className="min-h-screen bg-stone-50 text-stone-800">
+    <div className="min-h-dvh bg-stone-50 text-stone-800">
       <div className={`max-w-lg mx-auto px-4 ${immersive ? "pt-4 pb-6" : "pt-6 pb-24"}`}>
         {!immersive && (
           <header className="flex flex-col mb-5 gap-3">

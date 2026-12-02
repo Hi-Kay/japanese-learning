@@ -1,5 +1,5 @@
 import { storage } from "./storage.js";
-import { BOX_INTERVALS, todayKey } from "./srs.js";
+import { todayKey } from "./srs.js";
 import { HIRAGANA, KATAKANA, KANA_ROWS } from "../data/kana.js";
 import { KANA_EXTRA } from "../data/kanaExtra.js";
 import { LEARNED, progressStatus } from "./progressStatus.js";
@@ -16,15 +16,20 @@ export function markToday(patch) {
   return next;
 }
 
-// Newer entries store when they were answered; for older ones it can be recovered,
-// because they were saved as due = answer time + interval.
-const answeredAt = (st) => st.seen ?? st.due - BOX_INTERVALS[st.box];
-const KANA_CHARS = new Set([...HIRAGANA, ...KATAKANA].map(([ch]) => ch));
-const isKanaKey = (key) => key.startsWith("x:") || KANA_CHARS.has(key.split("|")[0]);
+// Which kana directions the learner practices: read (rec), write (rcl), or both.
+export const kanaDirs = () => {
+  const m = storage.get("kanaMode") || "mix";
+  return m === "read" ? ["rec"] : m === "write" ? ["rcl"] : ["rec", "rcl"];
+};
 
-export function kanaPracticedToday(progress) {
-  const start = new Date().setHours(0, 0, 0, 0);
-  return Object.entries(progress).some(([key, st]) => isKanaKey(key) && answeredAt(st) >= start);
+// Kana studied before and due again, across hiragana, katakana and the marks groups:
+// what the kana review in the Today plan goes through.
+export function kanaDue(progress, now = Date.now()) {
+  const isDue = (key) => { const st = progress[key]; return !!st && st.due <= now; };
+  const basic = [...HIRAGANA, ...KATAKANA].flatMap((item) => kanaDirs().filter((d) => isDue(`${item[0]}|${d}`)).map((dir) => ({ item, dir })));
+  const extra = ["hiragana", "katakana"].flatMap((script) => KANA_EXTRA[script].flatMap((group) =>
+    group.items.filter((it) => isDue(`x:${it.kana}|rec`)).map((it) => ({ group, it }))));
+  return { basic, extra, count: basic.length + extra.length };
 }
 
 // A character has had its turn once it was answered on a few occasions (about two or

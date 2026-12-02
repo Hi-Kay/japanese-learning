@@ -20,15 +20,15 @@ The Library has four sections:
 
 | Section | Content |
 | --- | --- |
-| **Lessons** | 21 lessons, one core sentence pattern each (125 sentences, ~100 useful words) |
 | **Kana** | Hiragana (46) and Katakana (46) in gojūon rows of five, plus dakuten (が), handakuten (ぱ), yōon (きゃ), sokuon (っ) and chōon (long vowels) |
-| **Words** | 8 vocabulary categories (175 words/phrases) plus your own saved words — optional |
 | **Kanji** | Kanji N5 (180 characters) and RTK 1–200, grouped into stages of 20 — optional |
+| **Words** | 8 vocabulary categories (175 words/phrases) plus your own saved words — optional |
+| **Concepts** | 23 concepts, one core sentence pattern each (137 sentences, ~100 useful words) |
 
 The **Tutor** is an AI tutor (Claude or Mistral, with your own key) you can write or
 speak to — see [AI Tutor](#ai-tutor).
 
-Sentence lessons, in order: X is Y (は…です) · Questions & "not" (か, じゃないです) ·
+Concepts, in order: X is Y (は…です) · Questions & "not" (か, じゃないです) ·
 Asking for things (をください) · Saying how many (一つ, 二つ) · Doing things (を + verb) · Topic + object + verb ·
 Not doing (ません) · Going somewhere (に) · Where it happens (で) · There is / I have
 (があります) · Likes (が好きです) · Wanting (たいです) · The past (ました) · Whose it is (の) ·
@@ -41,10 +41,13 @@ Common Verbs, Adjectives, Food & Restaurant, Travel & Directions.
 
 ## The learning method
 
-The app opens with the **Today plan** — about 10 minutes: review what's due,
-one new lesson (or finish the current one), and one small kana step, then "Done for
-today". On a day with more time, **Do another round** then suggests one more step at a
-time — open reviews first, then one more lesson, then one more kana step — and says so
+The app opens with the **Today plan** — about 10–15 minutes, in two parts. **Review**:
+the sentences that are due (at most 8), then the kana that are due (at most 12).
+**New**: one new concept (or finish the current one), then one small kana step. A new
+concept waits while the last one isn't learned yet or more than one review's worth of
+sentences is open. Then "Done for today". On a day with more time, **Do another round**
+then suggests one more step at a time — open reviews first, then one more concept, then
+one more kana step — and says so
 when more wouldn't help. One button runs the parts in order; after each part its summary shows the score
 and offers the next one. Everything else is optional.
 
@@ -91,6 +94,11 @@ The Sentences section is built on a few well-supported principles:
   the sound) or `WRITE` (hear the sound, draw the character), so the two kinds of
   practice are clearly different on purpose.
 - **Read / Write / Mix.** For kana you can practice one direction only, or both.
+- **Kana are checked, not self-rated.** Reading cards are multiple choice with the
+  characters people actually confuse (ぬ/め, シ/ツ, ソ/ン): see a kana and pick its sound,
+  hear a sound and pick the kana, or read a short word from the concepts. Writing stays
+  a drawing you compare yourself. A few characters that aren't due are mixed into each
+  round, so it isn't always the same handful.
 - **Marks & sound changes.** Dakuten, handakuten, yōon, sokuon and chōon each get a
   short explanation, then auto-graded *read* and *listen* questions whose wrong answers
   are the real mix-ups (が vs か, ぱ vs ば, きゃ vs きや, きって vs きて, ビール vs ビル).
