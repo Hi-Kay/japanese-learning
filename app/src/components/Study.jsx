@@ -477,7 +477,7 @@ export default function Study({ onAddCard, progress, recordResult, setIds, onImm
           <>
             <div className="flex items-center gap-2">
               <ModeChip kind="write" />
-              <span className="text-sm text-stone-500">Draw the character for <span className="text-lg font-medium text-stone-800">{sound}</span></span>
+              <span className="text-sm text-stone-500">Draw the <span className="font-semibold text-violet-600">{HIRAGANA.some(([c]) => c === ch) ? "hiragana" : "katakana"}</span> for <span className="text-lg font-medium text-stone-800">{sound}</span></span>
             </div>
             <WriteCard char={ch} revealed={flipped} />
             {!flipped && (<button onClick={() => setFlipped(true)} className="w-full max-w-sm py-3 rounded-2xl bg-stone-800 text-white font-medium">Show answer</button>)}
