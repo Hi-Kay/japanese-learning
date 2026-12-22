@@ -5,7 +5,7 @@ import Ruby from "./Ruby.jsx";
 import SentenceView from "./SentenceView.jsx";
 import SessionProgress from "./SessionProgress.jsx";
 import { PARTICLE_NOTES } from "../data/sentences.js";
-import { checkOrder, checkTyped, slowSpeechText, speechText } from "../lib/sentence.js";
+import { checkOrder, checkTyped, otherMe, slowSpeechText, speechText } from "../lib/sentence.js";
 import { canRecord, cancelMic, startMic, stopMic } from "../lib/recorder.js";
 import { playClip } from "../lib/speech.js";
 import { shuffle, speak, stopSpeaking } from "../lib/srs.js";
@@ -21,6 +21,10 @@ const KINDS = {
 };
 
 const say = (s, slow) => (slow ? speak(slowSpeechText(s.tokens), 0.6) : speak(speechText(s.tokens)));
+
+// 私は can be left out or added: said under the answer, so nobody marks themself wrong for it
+// — and in the feedback when the answer did it the other way.
+const ME_HINT = { without: "Also right without 私は", with: "Also right with 私は" };
 
 // A dialogue's question is spoken by the second voice; `then` runs after it.
 const ask = (s, then) => speak(speechText(s.dialogue.ask.tokens), 0.85, { voice: "b", then });
@@ -125,7 +129,7 @@ function BuildExercise({ item, result, onAnswer, showRomaji }) {
   const [picked, setPicked] = useState(result?.picked ?? []);
   const dictation = item.type === "dictation";
   useEffect(() => { if (dictation) say(sentence); }, [item.key]); // eslint-disable-line react-hooks/exhaustive-deps
-  const check = () => onAnswer({ ...checkOrder(tokens, picked, { strict: dictation }), picked });
+  const check = () => onAnswer({ ...checkOrder(sentence, picked, { strict: dictation }), picked });
   return (
     <>
       {dictation ? <AudioButtons sentence={sentence} /> : <div className="text-xl font-medium text-stone-800 text-center px-2">{sentence.en}</div>}
@@ -188,6 +192,7 @@ function ParticleExercise({ item, result, onAnswer, showRomaji }) {
 // `lead` (optional) renders something above it, and is told when the answer is shown.
 function SayExercise({ item, result, onAnswer, showRomaji, lead }) {
   const { sentence } = item;
+  const meHint = ME_HINT[otherMe(sentence)?.me];
   const [revealed, setRevealed] = useState(!!result);
   const [mic, setMic] = useState("off"); // off · on · denied
   const [takes, setTakes] = useState([]); // the learner's own recordings: { n, url }
@@ -231,7 +236,7 @@ function SayExercise({ item, result, onAnswer, showRomaji, lead }) {
   };
   const check = () => {
     if (!typed.trim()) { setEmpty(true); return; }
-    onAnswer({ ...checkTyped(sentence.tokens, typed), typed });
+    onAnswer({ ...checkTyped(sentence, typed), typed });
   };
   // One "You" row, the same before and after the answer: the microphone, then your takes.
   const micOk = canRecord() && mic !== "denied";
@@ -289,6 +294,7 @@ function SayExercise({ item, result, onAnswer, showRomaji, lead }) {
       {lead?.(revealed)}
       <div className="text-xl font-medium text-stone-800 text-center px-2">{sentence.en}</div>
       {revealed && <SentenceView tokens={sentence.tokens} showRomaji={showRomaji} />}
+      {revealed && meHint && <div className="-mt-3 text-xs text-stone-500 text-center">{meHint}</div>}
       <div className="w-full rounded-2xl bg-white border border-stone-200 px-4 py-2.5 flex flex-col gap-2">
         {revealed && (
           <div className="flex items-center gap-2">
@@ -329,7 +335,7 @@ function Feedback({ item, result, showRomaji, onContinue, continueLabel = "Conti
         <div className="flex items-center justify-between gap-2">
           <div className={`font-semibold flex items-center gap-2 ${good ? "text-emerald-700" : "text-rose-600"}`}>
             <Icon name={good ? "check" : "x"} size={20} className="shrink-0" />
-            {good ? (result.exact === false ? "Correct — your order works too!" : "Correct!") : "Not quite — here's how it goes:"}
+            {good ? (result.me ? `${ME_HINT[result.me]}!` : result.exact === false ? "Correct — your order works too!" : "Correct!") : "Not quite — here's how it goes:"}
           </div>
           <button onClick={onAsk} className="shrink-0 flex items-center gap-1 px-3 py-1.5 rounded-full bg-white border border-stone-200 text-xs font-medium text-stone-600 active:scale-95 transition">
             <Icon name="spark" size={13} className="text-rose-500" /> Ask why

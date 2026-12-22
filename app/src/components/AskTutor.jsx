@@ -66,7 +66,7 @@ function learnerAnswer(item, result) {
 function exerciseContext(item, result) {
   const s = item.sentence;
   const lesson = LESSONS[s.lesson];
-  const verdict = !result ? "" : result.correct ? (result.exact === false ? "right (a different but valid word order)" : "right") : "wrong";
+  const verdict = !result ? "" : result.correct ? (result.me ? `right (${result.me} 私は, which is optional here)` : result.exact === false ? "right (a different but valid word order)" : "right") : "wrong";
   return [
     `[Context, not shown to the learner: they are doing a sentence exercise in the app and tapped "Ask the tutor".`,
     `Answer their question about this exercise. Keep it short (a few lines), simple and beginner-friendly, and explain with`,
